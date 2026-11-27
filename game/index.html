@@ -1,0 +1,166 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>CLOUDBREAK POST — Archipelago Air Mail</title>
+<link rel="icon" href="data:,">
+<style>
+  :root {
+    --ink: #eef6f8;
+    --amber: #ffb340;
+    --teal: #39d0c4;
+    --panel: rgba(8, 20, 28, 0.72);
+    --panel-line: rgba(120, 210, 220, 0.35);
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  html, body { width: 100%; height: 100%; overflow: hidden; background: #0a141c; }
+  body { font-family: "Avenir Next", "Segoe UI", system-ui, sans-serif; color: var(--ink); }
+  #scene { position: fixed; inset: 0; }
+  #scene canvas { display: block; }
+
+  .glass {
+    background: var(--panel);
+    border: 1px solid var(--panel-line);
+    border-radius: 10px;
+    backdrop-filter: blur(3px);
+    box-shadow: 0 4px 18px rgba(0, 0, 0, 0.35);
+  }
+
+  /* Flight readouts, top-left */
+  #readouts { position: fixed; top: 14px; left: 14px; padding: 10px 14px 8px; min-width: 196px; }
+  #readouts .row { display: flex; align-items: baseline; gap: 8px; line-height: 1.12; }
+  #readouts .tag { font-size: 11px; letter-spacing: 2px; color: var(--teal); width: 34px; }
+  #readouts .val { font-family: ui-monospace, "SF Mono", Menlo, monospace; font-size: 27px; font-weight: 600; }
+  #readouts .unit { font-size: 11px; color: #9fc6cc; }
+
+  /* Mission objective, top-centre */
+  #objective { position: fixed; top: 14px; left: 50%; transform: translateX(-50%); padding: 9px 20px 8px; text-align: center; max-width: 520px; }
+  #objective .mission { font-size: 11px; letter-spacing: 3px; color: var(--amber); }
+  #objective .task { font-size: 17px; font-weight: 600; margin-top: 2px; white-space: nowrap; }
+  #pointer { margin-top: 4px; font-family: ui-monospace, Menlo, monospace; font-size: 13px; color: var(--teal); }
+  #pointer .arrow { display: inline-block; font-size: 15px; color: var(--amber); }
+
+  /* Score, top-right */
+  #scorebox { position: fixed; top: 14px; right: 14px; padding: 10px 14px 8px; text-align: right; min-width: 168px; }
+  #scorebox .score { font-family: ui-monospace, Menlo, monospace; font-size: 25px; font-weight: 600; }
+  #scorebox .sub { font-size: 12px; color: #9fc6cc; margin-top: 2px; }
+  #scorebox .sub b { color: var(--ink); font-family: ui-monospace, Menlo, monospace; }
+
+  /* Warnings + toasts, centre */
+  #warnings { position: fixed; top: 24%; left: 50%; transform: translateX(-50%); text-align: center; pointer-events: none; }
+  .warn {
+    display: none; font-size: 30px; font-weight: 800; letter-spacing: 4px; color: #ff5347;
+    text-shadow: 0 0 18px rgba(255, 60, 40, 0.65); animation: blink 0.55s steps(2) infinite;
+  }
+  .warn.caution { color: var(--amber); text-shadow: 0 0 18px rgba(255, 170, 40, 0.55); }
+  @keyframes blink { 50% { opacity: 0.25; } }
+  #toast {
+    position: fixed; top: 33%; left: 50%; transform: translateX(-50%); text-align: center;
+    font-size: 21px; font-weight: 700; letter-spacing: 1px; color: var(--ink);
+    text-shadow: 0 2px 12px rgba(0, 0, 0, 0.8); opacity: 0; transition: opacity 0.3s; pointer-events: none;
+  }
+  #toast .small { display: block; font-size: 14px; font-weight: 500; color: var(--teal); margin-top: 3px; }
+
+  /* Instrument panel, bottom-centre */
+  #panel { position: fixed; left: 50%; bottom: 10px; transform: translateX(-50%); padding: 6px 10px 2px; }
+  #instruments { display: block; }
+
+  /* Controls hint, bottom-left */
+  #controls {
+    position: fixed; left: 14px; bottom: 12px; padding: 8px 12px; font-size: 12px; line-height: 1.55; color: #c8dee2;
+  }
+  #controls b { color: var(--amber); font-weight: 600; }
+
+  /* Full-screen overlays: title and debrief */
+  .overlay {
+    position: fixed; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center;
+    background: radial-gradient(ellipse at 50% 38%, rgba(6, 16, 24, 0.18), rgba(6, 16, 24, 0.78) 78%);
+    text-align: center; z-index: 5;
+  }
+  .overlay.hidden { display: none; }
+  .logo { font-size: 64px; font-weight: 800; letter-spacing: 6px; line-height: 1.02; text-shadow: 0 4px 26px rgba(0, 0, 0, 0.7); }
+  .logo .post { color: var(--amber); }
+  .tagline { margin-top: 10px; font-size: 17px; color: #d7ecef; text-shadow: 0 2px 10px rgba(0, 0, 0, 0.8); }
+  .card { margin-top: 26px; padding: 16px 26px; font-size: 14px; line-height: 1.65; color: #d7ecef; text-align: left; }
+  .card .keys { font-family: ui-monospace, Menlo, monospace; color: var(--amber); }
+  .prompt { margin-top: 24px; font-size: 19px; font-weight: 700; letter-spacing: 2px; animation: blink 1.4s steps(2) infinite; }
+  .best { margin-top: 10px; font-size: 13px; color: var(--teal); font-family: ui-monospace, Menlo, monospace; }
+  #debrief .card { min-width: 430px; }
+  #debrief table { width: 100%; border-collapse: collapse; font-size: 15px; }
+  #debrief td { padding: 4px 2px; }
+  #debrief td.num { text-align: right; font-family: ui-monospace, Menlo, monospace; }
+  #debrief tr.total td { border-top: 1px solid var(--panel-line); font-weight: 700; color: var(--amber); font-size: 17px; }
+  #debrief h2 { font-size: 34px; letter-spacing: 3px; margin-bottom: 6px; }
+  #debrief .verdict { color: var(--teal); font-size: 15px; }
+</style>
+</head>
+<body>
+  <div id="scene"></div>
+
+  <div id="readouts" class="glass">
+    <div class="row"><span class="tag">ALT</span><span class="val" id="ro-alt">0</span><span class="unit">FT</span></div>
+    <div class="row"><span class="tag">SPD</span><span class="val" id="ro-spd">0</span><span class="unit">KT</span></div>
+    <div class="row"><span class="tag">HDG</span><span class="val" id="ro-hdg">000°</span><span class="unit"></span></div>
+  </div>
+
+  <div id="objective" class="glass">
+    <div class="mission" id="ob-mission">CLOUDBREAK POST</div>
+    <div class="task" id="ob-task">Warm up the engine</div>
+    <div id="pointer"><span class="arrow" id="ob-arrow">▲</span> <span id="ob-dist"></span></div>
+  </div>
+
+  <div id="scorebox" class="glass">
+    <div class="score" id="sc-score">0</div>
+    <div class="sub">MAIL <b id="sc-mail">0/3</b> · TIME <b id="sc-time">0:00</b></div>
+    <div class="sub">BEST <b id="sc-best">0</b></div>
+  </div>
+
+  <div id="warnings">
+    <div class="warn" id="warn-stall">STALL</div>
+    <div class="warn caution" id="warn-fuel">LOW FUEL</div>
+    <div class="warn caution" id="warn-terrain">PULL UP</div>
+  </div>
+  <div id="toast"></div>
+
+  <div id="panel" class="glass"><canvas id="instruments" width="572" height="172"></canvas></div>
+
+  <div id="controls" class="glass">
+    <b>W/S</b> throttle · <b>↑/↓</b> pitch · <b>←/→</b> bank &amp; turn · <b>A/D</b> rudder<br>
+    <b>F</b> flaps · <b>SPACE</b> drop mail · <b>C</b> cockpit view · <b>P</b> pause
+  </div>
+
+  <div id="title" class="overlay">
+    <div class="logo">CLOUDBREAK<br><span class="post">POST</span></div>
+    <div class="tagline">Air mail over the Shattered Isles — rings, drops and one storm rescue,<br>then bring the Postrunner home for supper.</div>
+    <div class="card glass">
+      <span class="keys">W / S</span> throttle &nbsp; <span class="keys">↑ ↓ ← →</span> fly &nbsp; <span class="keys">A / D</span> rudder<br>
+      <span class="keys">F</span> flaps for landing &nbsp; <span class="keys">SPACE</span> drop the mail &nbsp; <span class="keys">C</span> cockpit<br>
+      Mind the stall, watch the fuel, and land her gently — under 55 kt, nose up, on the strip.
+    </div>
+    <div class="prompt">PRESS ENTER TO TAKE OFF</div>
+    <div class="best" id="title-best"></div>
+  </div>
+
+  <div id="debrief" class="overlay hidden">
+    <h2 id="db-title">DELIVERY COMPLETE</h2>
+    <div class="verdict" id="db-verdict">Every sack delivered, every stamp licked.</div>
+    <div class="card glass">
+      <table>
+        <tr><td>Ring flying</td><td class="num" id="db-rings">0</td></tr>
+        <tr><td>Mail drops</td><td class="num" id="db-drops">0</td></tr>
+        <tr><td>Storm rescue</td><td class="num" id="db-rescue">0</td></tr>
+        <tr><td>Landing</td><td class="num" id="db-landing">0</td></tr>
+        <tr><td>Hull &amp; fuel bonus</td><td class="num" id="db-bonus">0</td></tr>
+        <tr class="total"><td>TOTAL</td><td class="num" id="db-total">0</td></tr>
+      </table>
+    </div>
+    <div class="prompt">PRESS ENTER TO FLY AGAIN</div>
+  </div>
+
+  <script type="importmap">
+    { "imports": { "three": "./vendor/three.module.min.js" } }
+  </script>
+  <script type="module" src="./src/main.js"></script>
+</body>
+</html>
